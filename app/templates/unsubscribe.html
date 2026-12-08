@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Baja de suscripción - Newsletter Studio</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <main class="login-wrapper">
+    <section class="card login-card">
+      {% if found %}
+      <h1>Suscripción cancelada</h1>
+      <p>El correo <strong>{{ email }}</strong> fue dado de baja correctamente y no recibirá más envíos.</p>
+      {% else %}
+      <h1>Enlace no válido</h1>
+      <p class="muted">No encontramos una suscripción asociada a este enlace de baja.</p>
+      {% endif %}
+    </section>
+  </main>
+</body>
+</html>

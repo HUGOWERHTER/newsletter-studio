@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Newsletter Studio</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  {% if auth_required and not authenticated %}
+  <main class="login-wrapper">
+    <section class="card login-card">
+      <h1>Newsletter Studio</h1>
+      <p class="muted">Ingresa la contraseña de administrador para acceder al panel.</p>
+      <form id="login-form">
+        <label for="login-password">Contraseña</label>
+        <input id="login-password" type="password" required placeholder="••••••••" />
+        <button type="submit" class="btn primary full">Entrar</button>
+        <p id="login-error" class="error-text hidden"></p>
+      </form>
+    </section>
+  </main>
+  {% else %}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <strong>Newsletter Studio</strong>
+        <span class="badge">{{ storage_mode|upper }}</span>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
+        <button class="tab-btn" data-tab="campaigns">Campañas</button>
+        <button class="tab-btn" data-tab="subscribers">Suscriptores</button>
+        <button class="tab-btn" data-tab="settings">Configuración</button>
+      </nav>
+      {% if auth_required %}
+      <button id="logout-btn" class="btn ghost small">Salir</button>
+      {% endif %}
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- TAB 1: DASHBOARD -->
+    <section id="tab-dashboard" class="tab-panel active">
+      <div class="grid-3">
+        <div class="card stat-card">
+          <span class="stat-label">Enviados hoy</span>
+          <strong id="stat-sent-today" class="stat-value">0 / 80</strong>
+          <span id="stat-remaining" class="muted">80 disponibles</span>
+        </div>
+        <div class="card stat-card">
+          <span class="stat-label">Suscriptores activos</span>
+          <strong id="stat-active-subs" class="stat-value">0</strong>
+          <span id="stat-total-subs" class="muted">0 totales</span>
+        </div>
+        <div class="card stat-card">
+          <span class="stat-label">Campaña activa</span>
+          <strong id="stat-active-campaign" class="stat-value small-text">Ninguna</strong>
+          <div class="row-actions">
+            <button id="process-now-btn" class="btn primary small">Procesar tanda ahora</button>
+            <button id="refresh-dashboard-btn" class="btn ghost small">Actualizar</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Últimos registros de envío</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Fecha (UTC)</th>
+                <th>Email</th>
+                <th>Estado</th>
+                <th>Detalle</th>
+              </tr>
+            </thead>
+            <tbody id="logs-tbody">
+              <tr><td colspan="4" class="muted">Sin registros todavía.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CAMPAÑAS -->
+    <section id="tab-campaigns" class="tab-panel">
+      <div class="split-2">
+        <div class="card">
+          <div class="card-header">
+            <h2 id="campaign-form-title">Nueva campaña</h2>
+            <button id="reset-campaign-btn" class="btn ghost small">Limpiar</button>
+          </div>
+          <form id="campaign-form">
+            <input type="hidden" id="camp-id" />
+            <label>Título interno</label>
+            <input id="camp-title" type="text" required placeholder="Ej: Newsletter Abril #1" />
+
+            <label>Asunto del correo</label>
+            <input id="camp-subject" type="text" required placeholder="Novedades de la semana" />
+
+            <label>Preheader (texto de vista previa)</label>
+            <input id="camp-preheader" type="text" placeholder="Resumen corto que aparece en la bandeja" />
+
+            <label>Etiqueta objetivo (opcional)</label>
+            <input id="camp-target-tag" type="text" placeholder="Ej: clientes (vacío = todos los activos)" />
+
+            <div class="grid-3 compact">
+              <div>
+                <label>Límite diario (opc.)</label>
+                <input id="camp-limit" type="number" min="1" placeholder="Global" />
+              </div>
+              <div>
+                <label>Intervalo seg. (opc.)</label>
+                <input id="camp-interval" type="number" min="0" placeholder="Global" />
+              </div>
+              <div>
+                <label>Lote (opc.)</label>
+                <input id="camp-batch" type="number" min="1" placeholder="Global" />
+              </div>
+            </div>
+
+            <div class="upload-bar">
+              <label class="btn ghost small" for="image-upload-input">Subir imagen</label>
+              <input id="image-upload-input" type="file" accept="image/*" class="hidden" />
+              <span id="uploaded-image-url" class="muted small-text"></span>
+            </div>
+
+            <label>Contenido HTML (variables: <code>{{nombre}}</code>, <code>{{email}}</code>, <code>{{unsubscribe_url}}</code>)</label>
+            <textarea id="camp-html" rows="12" placeholder="<h1>Hola {{nombre}}</h1><p>Contenido...</p>"></textarea>
+
+            <div class="row-actions">
+              <button type="submit" class="btn primary">Guardar borrador</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Vista previa en vivo</h2>
+            <div class="row-actions">
+              <button type="button" class="btn ghost small preview-mode active" data-mode="desktop">Escritorio</button>
+              <button type="button" class="btn ghost small preview-mode" data-mode="mobile">Móvil</button>
+            </div>
+          </div>
+          <div id="preview-frame-wrap" class="preview-wrap desktop">
+            <iframe id="preview-iframe" title="Vista previa del newsletter"></iframe>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Listado de campañas</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Título</th>
+                <th>Estado</th>
+                <th>Progreso</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="campaigns-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: SUSCRIPTORES -->
+    <section id="tab-subscribers" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Agregar / actualizar suscriptor</h2>
+          <form id="subscriber-form" class="inline-form">
+            <input id="sub-email" type="email" required placeholder="correo@ejemplo.com" />
+            <input id="sub-name" type="text" placeholder="Nombre" />
+            <input id="sub-tags" type="text" placeholder="Etiquetas (ej: vip,curso)" />
+            <button type="submit" class="btn primary">Guardar</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Importar / Exportar CSV</h2>
+          <div class="row-actions">
+            <input id="csv-file-input" type="file" accept=".csv,text/csv" />
+            <button id="import-csv-btn" class="btn primary small">Importar CSV</button>
+            <a href="/api/subscribers/export-csv" class="btn ghost small">Exportar CSV</a>
+          </div>
+          <p class="muted small-text">Columnas soportadas: <code>email</code>, <code>name</code> (o <code>nombre</code>), <code>tags</code>, <code>status</code>.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Suscriptores</h2>
+          <div class="row-actions">
+            <input id="sub-search" type="search" placeholder="Buscar email, nombre o tag..." />
+            <select id="sub-status-filter">
+              <option value="all">Todos</option>
+              <option value="active">Activos</option>
+              <option value="unsubscribed">Dados de baja</option>
+            </select>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Email</th>
+                <th>Nombre</th>
+                <th>Etiquetas</th>
+                <th>Estado</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="subscribers-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: CONFIGURACIÓN -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Proveedor y Límites de Envío</h2>
+          <form id="settings-form">
+            <label>Proveedor</label>
+            <select id="set-provider">
+              <option value="smtp">SMTP (Gmail / Hosting / Brevo SMTP)</option>
+              <option value="brevo_api">Brevo API HTTP (300/día gratis)</option>
+            </select>
+
+            <div id="smtp-fields">
+              <div class="grid-2 compact">
+                <div>
+                  <label>SMTP Host</label>
+                  <input id="set-smtp-host" type="text" placeholder="smtp.gmail.com" />
+                </div>
+                <div>
+                  <label>Puerto</label>
+                  <input id="set-smtp-port" type="number" placeholder="587" />
+                </div>
+              </div>
+              <div class="grid-3 compact">
+                <div>
+                  <label>Seguridad</label>
+                  <select id="set-smtp-security">
+                    <option value="tls">STARTTLS (587)</option>
+                    <option value="ssl">SSL (465)</option>
+                    <option value="none">Sin cifrado</option>
+                  </select>
+                </div>
+                <div>
+                  <label>Usuario SMTP</label>
+                  <input id="set-smtp-user" type="text" />
+                </div>
+                <div>
+                  <label>Contraseña / App Password</label>
+                  <input id="set-smtp-password" type="password" />
+                </div>
+              </div>
+            </div>
+
+            <div id="brevo-fields" class="hidden">
+              <label>Brevo API Key</label>
+              <input id="set-brevo-key" type="password" placeholder="xkeysib-..." />
+            </div>
+
+            <div class="grid-3 compact">
+              <div>
+                <label>Nombre remitente</label>
+                <input id="set-from-name" type="text" />
+              </div>
+              <div>
+                <label>Email remitente</label>
+                <input id="set-from-email" type="email" />
+              </div>
+              <div>
+                <label>Reply-To (opcional)</label>
+                <input id="set-reply-to" type="email" />
+              </div>
+            </div>
+
+            <div class="grid-3 compact">
+              <div>
+                <label>Límite diario</label>
+                <input id="set-daily-limit" type="number" min="1" />
+              </div>
+              <div>
+                <label>Intervalo mín. (seg)</label>
+                <input id="set-min-interval" type="number" min="0" />
+              </div>
+              <div>
+                <label>Tamaño de lote</label>
+                <input id="set-batch-size" type="number" min="1" />
+              </div>
+            </div>
+
+            <div class="grid-3 compact">
+              <div>
+                <label>Hora inicio (0-23)</label>
+                <input id="set-window-start" type="number" min="0" max="23" />
+              </div>
+              <div>
+                <label>Hora fin (1-24)</label>
+                <input id="set-window-end" type="number" min="1" max="24" />
+              </div>
+              <div>
+                <label>Offset TZ (min)</label>
+                <input id="set-tz-offset" type="number" placeholder="-180" />
+              </div>
+            </div>
+
+            <label>URL pública de la app (para links de baja)</label>
+            <input id="set-public-url" type="url" placeholder="https://tu-app.vercel.app" />
+
+            <button type="submit" class="btn primary">Guardar configuración</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Enviar correo de prueba</h2>
+          <p class="muted">Verifica que tus credenciales SMTP o Brevo funcionen antes de lanzar una campaña.</p>
+          <form id="test-email-form">
+            <label>Destinatario de prueba</label>
+            <input id="test-to-email" type="email" required placeholder="tu-correo@ejemplo.com" />
+            <button type="submit" class="btn primary">Enviar prueba</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+  {% endif %}
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

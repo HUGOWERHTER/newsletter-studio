@@ -1,0 +1,472 @@
+async function api(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: "same-origin",
+    ...options,
+  });
+  if (res.status === 401) {
+    window.location.reload();
+    throw new Error("No autorizado");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || "Error en la solicitud");
+  }
+  return data;
+}
+
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  setTimeout(() => el.classList.add("hidden"), 3500);
+}
+
+// Login
+const loginForm = document.getElementById("login-form");
+if (loginForm) {
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const password = document.getElementById("login-password").value;
+    const errEl = document.getElementById("login-error");
+    errEl.classList.add("hidden");
+    try {
+      await api("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      window.location.reload();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+    }
+  });
+}
+
+// Logout
+const logoutBtn = document.getElementById("logout-btn");
+if (logoutBtn) {
+  logoutBtn.addEventListener("click", async () => {
+    await api("/api/auth/logout", { method: "POST" });
+    window.location.reload();
+  });
+}
+
+// Tabs
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    const panel = document.getElementById(`tab-${btn.dataset.tab}`);
+    if (panel) panel.classList.add("active");
+    if (btn.dataset.tab === "dashboard") loadDashboard();
+    if (btn.dataset.tab === "campaigns") loadCampaigns();
+    if (btn.dataset.tab === "subscribers") loadSubscribers();
+    if (btn.dataset.tab === "settings") loadSettings();
+  });
+});
+
+// Dashboard
+async function loadDashboard() {
+  if (!document.getElementById("stat-sent-today")) return;
+  try {
+    const data = await api("/api/dashboard");
+    document.getElementById("stat-sent-today").textContent = `${data.sent_today} / ${data.daily_limit}`;
+    document.getElementById("stat-remaining").textContent = `${data.remaining_today} disponibles hoy`;
+    document.getElementById("stat-active-subs").textContent = data.active_subscribers;
+    document.getElementById("stat-total-subs").textContent = `${data.total_subscribers} totales`;
+    const camp = data.active_campaign;
+    document.getElementById("stat-active-campaign").textContent = camp
+      ? `${camp.title} (${camp.sent_count}/${camp.total_recipients})`
+      : "Ninguna";
+
+    const tbody = document.getElementById("logs-tbody");
+    if (!data.recent_logs.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="muted">Sin registros todavía.</td></tr>';
+    } else {
+      tbody.innerHTML = data.recent_logs
+        .map(
+          (l) => `
+          <tr>
+            <td>${(l.sent_at || "").slice(0, 19).replace("T", " ")}</td>
+            <td>${l.email}</td>
+            <td><span class="status-pill ${l.status}">${l.status}</span></td>
+            <td class="muted small-text">${l.error_message || "-"}</td>
+          </tr>`
+        )
+        .join("");
+    }
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+const processNowBtn = document.getElementById("process-now-btn");
+if (processNowBtn) {
+  processNowBtn.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/queue/process-now", { method: "POST" });
+      showToast(`Cola: ${res.status} (enviados: ${res.sent || 0}, fallidos: ${res.failed || 0})`);
+      loadDashboard();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+const refreshDashBtn = document.getElementById("refresh-dashboard-btn");
+if (refreshDashBtn) refreshDashBtn.addEventListener("click", loadDashboard);
+
+// Campaigns + Preview
+const campHtml = document.getElementById("camp-html");
+const previewIframe = document.getElementById("preview-iframe");
+function updatePreview() {
+  if (!previewIframe || !campHtml) return;
+  const raw = campHtml.value || "<p style='color:#6b7280;font-family:sans-serif'>Escribe HTML para previsualizar...</p>";
+  previewIframe.srcdoc = raw
+    .replaceAll("{{nombre}}", "María")
+    .replaceAll("{{name}}", "María")
+    .replaceAll("{{email}}", "maria@ejemplo.com")
+    .replaceAll("{{unsubscribe_url}}", "#baja");
+}
+if (campHtml) campHtml.addEventListener("input", updatePreview);
+
+document.querySelectorAll(".preview-mode").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".preview-mode").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    const wrap = document.getElementById("preview-frame-wrap");
+    wrap.classList.toggle("mobile", btn.dataset.mode === "mobile");
+    wrap.classList.toggle("desktop", btn.dataset.mode !== "mobile");
+  });
+});
+
+const imageInput = document.getElementById("image-upload-input");
+if (imageInput) {
+  imageInput.addEventListener("change", async () => {
+    if (!imageInput.files.length) return;
+    const fd = new FormData();
+    fd.append("file", imageInput.files[0]);
+    try {
+      const res = await api("/api/images/upload", { method: "POST", body: fd });
+      document.getElementById("uploaded-image-url").textContent = res.url;
+      campHtml.value += `\n<img src="${res.url}" alt="Imagen" style="max-width:100%;height:auto;" />`;
+      updatePreview();
+      showToast("Imagen subida e insertada en el HTML");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+function resetCampaignForm() {
+  document.getElementById("camp-id").value = "";
+  document.getElementById("campaign-form-title").textContent = "Nueva campaña";
+  document.getElementById("campaign-form").reset();
+  updatePreview();
+}
+const resetCampBtn = document.getElementById("reset-campaign-btn");
+if (resetCampBtn) resetCampBtn.addEventListener("click", resetCampaignForm);
+
+const campForm = document.getElementById("campaign-form");
+if (campForm) {
+  campForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("camp-id").value;
+    const toIntOrNull = (val) => (val === "" ? null : parseInt(val, 10));
+    const payload = {
+      title: document.getElementById("camp-title").value,
+      subject: document.getElementById("camp-subject").value,
+      preheader: document.getElementById("camp-preheader").value,
+      target_tag: document.getElementById("camp-target-tag").value,
+      daily_limit_override: toIntOrNull(document.getElementById("camp-limit").value),
+      interval_seconds_override: toIntOrNull(document.getElementById("camp-interval").value),
+      batch_size_override: toIntOrNull(document.getElementById("camp-batch").value),
+      html_content: campHtml.value,
+    };
+    try {
+      if (id) {
+        await api(`/api/campaigns/${id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        showToast("Campaña actualizada");
+      } else {
+        await api("/api/campaigns", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        showToast("Campaña creada");
+      }
+      resetCampaignForm();
+      loadCampaigns();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+window._campaignsCache = [];
+async function loadCampaigns() {
+  const tbody = document.getElementById("campaigns-tbody");
+  if (!tbody) return;
+  try {
+    const list = await api("/api/campaigns");
+    window._campaignsCache = list;
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="4" class="muted">Sin campañas creadas.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list
+      .map(
+        (c) => `
+        <tr>
+          <td><strong>${c.title}</strong><br><span class="muted small-text">${c.subject}</span></td>
+          <td><span class="status-pill ${c.status}">${c.status}</span></td>
+          <td>${c.sent_count} / ${c.total_recipients} (err: ${c.failed_count})</td>
+          <td class="row-actions">
+            <button class="btn ghost small" onclick="editCampaign(${c.id})">Editar</button>
+            ${c.status === "draft" ? `<button class="btn primary small" onclick="campAction(${c.id},'launch')">Lanzar</button>` : ""}
+            ${c.status === "running" ? `<button class="btn ghost small" onclick="campAction(${c.id},'pause')">Pausar</button>` : ""}
+            ${c.status === "paused" ? `<button class="btn primary small" onclick="campAction(${c.id},'resume')">Reanudar</button>` : ""}
+            ${c.status === "running" || c.status === "paused" ? `<button class="btn danger small" onclick="campAction(${c.id},'cancel')">Cancelar</button>` : ""}
+            <button class="btn ghost small" onclick="deleteCampaign(${c.id})">Eliminar</button>
+          </td>
+        </tr>`
+      )
+      .join("");
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+window.editCampaign = function (id) {
+  const c = window._campaignsCache.find((x) => x.id === id);
+  if (!c) return;
+  document.getElementById("camp-id").value = c.id;
+  document.getElementById("campaign-form-title").textContent = `Editando: ${c.title}`;
+  document.getElementById("camp-title").value = c.title || "";
+  document.getElementById("camp-subject").value = c.subject || "";
+  document.getElementById("camp-preheader").value = c.preheader || "";
+  document.getElementById("camp-target-tag").value = c.target_tag || "";
+  document.getElementById("camp-limit").value = c.daily_limit_override ?? "";
+  document.getElementById("camp-interval").value = c.interval_seconds_override ?? "";
+  document.getElementById("camp-batch").value = c.batch_size_override ?? "";
+  campHtml.value = c.html_content || "";
+  updatePreview();
+};
+
+window.campAction = async function (id, action) {
+  try {
+    await api(`/api/campaigns/${id}/${action}`, { method: "POST" });
+    showToast(`Campaña: ${action}`);
+    loadCampaigns();
+  } catch (err) {
+    showToast(err.message);
+  }
+};
+
+window.deleteCampaign = async function (id) {
+  try {
+    await api(`/api/campaigns/${id}`, { method: "DELETE" });
+    showToast("Campaña eliminada");
+    loadCampaigns();
+  } catch (err) {
+    showToast(err.message);
+  }
+};
+
+// Subscribers
+async function loadSubscribers() {
+  const tbody = document.getElementById("subscribers-tbody");
+  if (!tbody) return;
+  const search = document.getElementById("sub-search").value;
+  const status = document.getElementById("sub-status-filter").value;
+  const params = new URLSearchParams();
+  if (status && status !== "all") params.set("status", status);
+  if (search) params.set("search", search);
+  try {
+    const list = await api(`/api/subscribers?${params.toString()}`);
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">Sin suscriptores.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = list
+      .map(
+        (s) => `
+        <tr>
+          <td>${s.email}</td>
+          <td>${s.name || "-"}</td>
+          <td>${s.tags || "-"}</td>
+          <td><span class="status-pill ${s.status}">${s.status}</span></td>
+          <td class="row-actions">
+            <button class="btn ghost small" onclick="toggleSubStatus(${s.id}, '${s.status}')">
+              ${s.status === "active" ? "Dar de baja" : "Reactivar"}
+            </button>
+            <button class="btn ghost small" onclick="deleteSub(${s.id})">Eliminar</button>
+          </td>
+        </tr>`
+      )
+      .join("");
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+window.toggleSubStatus = async function (id, current) {
+  const next = current === "active" ? "unsubscribed" : "active";
+  await api(`/api/subscribers/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: next }),
+  });
+  loadSubscribers();
+};
+
+window.deleteSub = async function (id) {
+  await api(`/api/subscribers/${id}`, { method: "DELETE" });
+  loadSubscribers();
+};
+
+const subForm = document.getElementById("subscriber-form");
+if (subForm) {
+  subForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/subscribers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: document.getElementById("sub-email").value,
+          name: document.getElementById("sub-name").value,
+          tags: document.getElementById("sub-tags").value,
+        }),
+      });
+      subForm.reset();
+      showToast("Suscriptor guardado");
+      loadSubscribers();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+const importCsvBtn = document.getElementById("import-csv-btn");
+if (importCsvBtn) {
+  importCsvBtn.addEventListener("click", async () => {
+    const fileInput = document.getElementById("csv-file-input");
+    if (!fileInput.files.length) return showToast("Selecciona un archivo CSV");
+    const fd = new FormData();
+    fd.append("file", fileInput.files[0]);
+    try {
+      const res = await api("/api/subscribers/import-csv", { method: "POST", body: fd });
+      showToast(`CSV importado: ${res.created} nuevos, ${res.updated} actualizados, ${res.skipped} omitidos`);
+      loadSubscribers();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+const subSearch = document.getElementById("sub-search");
+const subFilter = document.getElementById("sub-status-filter");
+if (subSearch) subSearch.addEventListener("input", loadSubscribers);
+if (subFilter) subFilter.addEventListener("change", loadSubscribers);
+
+// Settings
+const providerSelect = document.getElementById("set-provider");
+function toggleProviderFields() {
+  if (!providerSelect) return;
+  const isBrevo = providerSelect.value === "brevo_api";
+  document.getElementById("smtp-fields").classList.toggle("hidden", isBrevo);
+  document.getElementById("brevo-fields").classList.toggle("hidden", !isBrevo);
+}
+if (providerSelect) providerSelect.addEventListener("change", toggleProviderFields);
+
+async function loadSettings() {
+  if (!providerSelect) return;
+  try {
+    const s = await api("/api/settings");
+    providerSelect.value = s.provider || "smtp";
+    document.getElementById("set-smtp-host").value = s.smtp_host || "";
+    document.getElementById("set-smtp-port").value = s.smtp_port || 587;
+    document.getElementById("set-smtp-security").value = s.smtp_security || "tls";
+    document.getElementById("set-smtp-user").value = s.smtp_user || "";
+    document.getElementById("set-smtp-password").value = s.smtp_password || "";
+    document.getElementById("set-brevo-key").value = s.brevo_api_key || "";
+    document.getElementById("set-from-name").value = s.from_name || "";
+    document.getElementById("set-from-email").value = s.from_email || "";
+    document.getElementById("set-reply-to").value = s.reply_to || "";
+    document.getElementById("set-daily-limit").value = s.daily_limit ?? 80;
+    document.getElementById("set-min-interval").value = s.min_interval_seconds ?? 300;
+    document.getElementById("set-batch-size").value = s.batch_size ?? 3;
+    document.getElementById("set-window-start").value = s.send_window_start ?? 8;
+    document.getElementById("set-window-end").value = s.send_window_end ?? 22;
+    document.getElementById("set-tz-offset").value = s.timezone_offset_minutes ?? -180;
+    document.getElementById("set-public-url").value = s.public_base_url || "";
+    toggleProviderFields();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+const settingsForm = document.getElementById("settings-form");
+if (settingsForm) {
+  settingsForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const payload = {
+      provider: providerSelect.value,
+      smtp_host: document.getElementById("set-smtp-host").value,
+      smtp_port: parseInt(document.getElementById("set-smtp-port").value || "587", 10),
+      smtp_security: document.getElementById("set-smtp-security").value,
+      smtp_user: document.getElementById("set-smtp-user").value,
+      smtp_password: document.getElementById("set-smtp-password").value,
+      brevo_api_key: document.getElementById("set-brevo-key").value,
+      from_name: document.getElementById("set-from-name").value,
+      from_email: document.getElementById("set-from-email").value,
+      reply_to: document.getElementById("set-reply-to").value,
+      daily_limit: parseInt(document.getElementById("set-daily-limit").value || "80", 10),
+      min_interval_seconds: parseInt(document.getElementById("set-min-interval").value || "300", 10),
+      batch_size: parseInt(document.getElementById("set-batch-size").value || "3", 10),
+      send_window_start: parseInt(document.getElementById("set-window-start").value || "8", 10),
+      send_window_end: parseInt(document.getElementById("set-window-end").value || "22", 10),
+      timezone_offset_minutes: parseInt(document.getElementById("set-tz-offset").value || "-180", 10),
+      public_base_url: document.getElementById("set-public-url").value,
+    };
+    try {
+      await api("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      showToast("Configuración guardada");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+const testEmailForm = document.getElementById("test-email-form");
+if (testEmailForm) {
+  testEmailForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api("/api/settings/test-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to_email: document.getElementById("test-to-email").value }),
+      });
+      showToast(res.message || "Correo de prueba enviado");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+// Initial load
+loadDashboard();
+updatePreview();

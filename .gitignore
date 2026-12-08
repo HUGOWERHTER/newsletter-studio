@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+*.db
+*.sqlite
+*.sqlite3
+public/uploads/*
+!public/uploads/.gitkeep
+.pytest_cache/
+.vercel/
