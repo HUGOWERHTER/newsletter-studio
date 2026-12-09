@@ -171,6 +171,27 @@ const resetCampBtn = document.getElementById("reset-campaign-btn");
 if (resetCampBtn) resetCampBtn.addEventListener("click", resetCampaignForm);
 
 const campForm = document.getElementById("campaign-form");
+const campTestBtn = document.getElementById("camp-test-btn");
+if (campTestBtn) {
+  campTestBtn.addEventListener("click", async () => {
+    const toEmail = document.getElementById("camp-test-email").value.trim();
+    if (!toEmail) return showToast("Escribe tu correo para enviar la prueba");
+    try {
+      const res = await api("/api/settings/test-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to_email: toEmail,
+          subject: document.getElementById("camp-subject").value || "Prueba de newsletter",
+          html_content: campHtml.value,
+        }),
+      });
+      showToast(res.message || "Prueba enviada");
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
 if (campForm) {
   campForm.addEventListener("submit", async (e) => {
     e.preventDefault();
