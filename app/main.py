@@ -321,6 +321,70 @@ def create_app(
     def list_campaigns() -> list[dict[str, Any]]:
         return db.list_campaigns()
 
+    @app.get("/api/campaigns/{campaign_id}/stats", dependencies=[Depends(require_auth)])
+    def campaign_stats(campaign_id: int) -> dict[str, Any]:
+        raw = db.get_campaign_stats(campaign_id)
+        if not raw:
+            raise HTTPException(status_code=404, detail="Campaña no encontrada")
+        camp = raw["campaign"]
+        qc = raw["queue_counts"]
+        settings = db.get_settings()
+
+        total = int(camp.get("total_recipients") or 0)
+        sent = int(qc.get("sent", camp.get("sent_count") or 0))
+        failed = int(qc.get("failed", camp.get("failed_count") or 0))
+        pending = int(qc.get("pending", 0))
+        skipped = int(qc.get("skipped", 0))
+        cancelled = int(qc.get("cancelled", 0))
+
+        processed = sent + failed + skipped + cancelled
+        progress_pct = round((processed / total) * 100, 1) if total > 0 else 0.0
+        attempted = sent + failed
+        success_rate_pct = round((sent / attempted) * 100, 1) if attempted > 0 else 0.0
+
+        duration_seconds: int | None = None
+        if camp.get("started_at"):
+            start_dt = datetime.fromisoformat(str(camp["started_at"]).replace("Z", "+00:00"))
+            end_str = camp.get("completed_at")
+            end_dt = (
+                datetime.fromisoformat(str(end_str).replace("Z", "+00:00"))
+                if end_str
+                else datetime.now(timezone.utc)
+            )
+            duration_seconds = max(0, int((end_dt - start_dt).total_seconds()))
+
+        batch_size = int(camp.get("batch_size_override") or settings.get("batch_size") or 3)
+        interval_sec = int(
+            camp.get("interval_seconds_override")
+            if camp.get("interval_seconds_override") is not None
+            else (settings.get("min_interval_seconds") or 300)
+        )
+        daily_limit = int(camp.get("daily_limit_override") or settings.get("daily_limit") or 80)
+
+        batches_left = (pending + batch_size - 1) // batch_size if pending > 0 and batch_size > 0 else 0
+        estimated_remaining_seconds = max(0, (batches_left - 1) * interval_sec) if batches_left > 0 else 0
+
+        return {
+            "campaign": camp,
+            "summary": {
+                "total_recipients": total,
+                "sent": sent,
+                "failed": failed,
+                "pending": pending,
+                "skipped": skipped,
+                "cancelled": cancelled,
+                "progress_pct": progress_pct,
+                "success_rate_pct": success_rate_pct,
+                "duration_seconds": duration_seconds,
+                "estimated_remaining_seconds": estimated_remaining_seconds,
+                "effective_batch_size": batch_size,
+                "effective_interval_seconds": interval_sec,
+                "effective_daily_limit": daily_limit,
+            },
+            "failed_items": raw["failed_items"],
+            "recent_logs": raw["recent_logs"],
+        }
+
     @app.post("/api/campaigns", dependencies=[Depends(require_auth)])
     def create_campaign(payload: CampaignPayload) -> dict[str, Any]:
         return db.create_campaign(payload.model_dump())

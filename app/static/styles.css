@@ -219,3 +219,26 @@ th { font-size: 12px; text-transform: uppercase; color: var(--muted); }
   font-size: 14px;
   z-index: 50;
 }
+
+.progress-bar-wrap {
+  width: 100%;
+  height: 12px;
+  background: #e5e7eb;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+}
+.progress-seg { height: 100%; transition: width 0.3s ease; }
+.progress-seg.sent { background: var(--success); }
+.progress-seg.failed { background: var(--danger); }
+.progress-seg.skipped { background: #f59e0b; }
+
+.stat-box {
+  background: #f9fafb;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

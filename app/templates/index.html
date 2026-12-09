@@ -170,6 +170,91 @@
           </table>
         </div>
       </div>
+
+      <div id="campaign-stats-card" class="card hidden">
+        <div class="card-header">
+          <div>
+            <h2 id="stats-title" style="margin-bottom:2px;">Estadísticas de campaña</h2>
+            <span id="stats-subtitle" class="muted small-text"></span>
+          </div>
+          <div class="row-actions" style="margin-top:0;">
+            <button id="refresh-stats-btn" class="btn ghost small">Actualizar</button>
+            <button id="close-stats-btn" class="btn ghost small">Cerrar</button>
+          </div>
+        </div>
+
+        <div class="progress-bar-wrap" aria-label="Progreso de envíos">
+          <div id="stats-bar-sent" class="progress-seg sent" style="width:0%"></div>
+          <div id="stats-bar-failed" class="progress-seg failed" style="width:0%"></div>
+          <div id="stats-bar-skipped" class="progress-seg skipped" style="width:0%"></div>
+        </div>
+
+        <div class="grid-3" style="margin-top:16px;">
+          <div class="stat-box">
+            <span class="stat-label">Progreso general</span>
+            <strong id="stats-progress" class="stat-value">0%</strong>
+            <span id="stats-total-recipients" class="muted small-text">0 destinatarios</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Enviados / Tasa de éxito</span>
+            <strong id="stats-sent" class="stat-value">0</strong>
+            <span id="stats-success-rate" class="muted small-text">0% de éxito</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Pendientes en cola</span>
+            <strong id="stats-pending" class="stat-value">0</strong>
+            <span id="stats-eta" class="muted small-text">Sin pendientes</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Fallidos</span>
+            <strong id="stats-failed" class="stat-value">0</strong>
+            <span class="muted small-text">Con error de entrega</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Omitidos / Bajas</span>
+            <strong id="stats-skipped" class="stat-value">0</strong>
+            <span class="muted small-text">Desuscriptos o cancelados</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Duración y ritmo</span>
+            <strong id="stats-duration" class="stat-value small-text">-</strong>
+            <span id="stats-rules" class="muted small-text">Lote / Intervalo</span>
+          </div>
+        </div>
+
+        <div id="stats-failed-section" class="hidden" style="margin-top:20px;">
+          <h3>Destinatarios con error</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Intentos</th>
+                  <th>Detalle del error</th>
+                </tr>
+              </thead>
+              <tbody id="stats-failed-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style="margin-top:20px;">
+          <h3>Últimos envíos de esta campaña</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Fecha (UTC)</th>
+                  <th>Email</th>
+                  <th>Estado</th>
+                  <th>Detalle</th>
+                </tr>
+              </thead>
+              <tbody id="stats-logs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- TAB 3: SUSCRIPTORES -->

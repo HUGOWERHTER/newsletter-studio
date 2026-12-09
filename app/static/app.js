@@ -250,6 +250,7 @@ async function loadCampaigns() {
           <td><span class="status-pill ${c.status}">${c.status}</span></td>
           <td>${c.sent_count} / ${c.total_recipients} (err: ${c.failed_count})</td>
           <td class="row-actions">
+            <button class="btn ghost small" onclick="showCampaignStats(${c.id})">Estadísticas</button>
             <button class="btn ghost small" onclick="editCampaign(${c.id})">Editar</button>
             ${c.status === "draft" ? `<button class="btn primary small" onclick="campAction(${c.id},'launch')">Lanzar</button>` : ""}
             ${c.status === "running" ? `<button class="btn ghost small" onclick="campAction(${c.id},'pause')">Pausar</button>` : ""}
@@ -295,11 +296,100 @@ window.deleteCampaign = async function (id) {
   try {
     await api(`/api/campaigns/${id}`, { method: "DELETE" });
     showToast("Campaña eliminada");
+    if (window._activeStatsCampaignId === id) {
+      document.getElementById("campaign-stats-card").classList.add("hidden");
+    }
     loadCampaigns();
   } catch (err) {
     showToast(err.message);
   }
 };
+
+function formatDuration(sec) {
+  if (sec === null || sec === undefined) return "-";
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const remM = m % 60;
+  return `${h}h ${remM}m`;
+}
+
+window._activeStatsCampaignId = null;
+window.showCampaignStats = async function (id) {
+  window._activeStatsCampaignId = id;
+  const card = document.getElementById("campaign-stats-card");
+  try {
+    const data = await api(`/api/campaigns/${id}/stats`);
+    const c = data.campaign;
+    const s = data.summary;
+    card.classList.remove("hidden");
+    document.getElementById("stats-title").textContent = `Estadísticas: ${c.title}`;
+    document.getElementById("stats-subtitle").textContent = `Estado: ${c.status} · Asunto: ${c.subject}`;
+
+    const total = s.total_recipients || 1;
+    document.getElementById("stats-bar-sent").style.width = `${(s.sent / total) * 100}%`;
+    document.getElementById("stats-bar-failed").style.width = `${(s.failed / total) * 100}%`;
+    document.getElementById("stats-bar-skipped").style.width = `${((s.skipped + s.cancelled) / total) * 100}%`;
+
+    document.getElementById("stats-progress").textContent = `${s.progress_pct}%`;
+    document.getElementById("stats-total-recipients").textContent = `${s.total_recipients} destinatarios totales`;
+    document.getElementById("stats-sent").textContent = s.sent;
+    document.getElementById("stats-success-rate").textContent = `${s.success_rate_pct}% de éxito`;
+    document.getElementById("stats-pending").textContent = s.pending;
+    document.getElementById("stats-eta").textContent = s.pending > 0
+      ? `Estimado restante: ~${formatDuration(s.estimated_remaining_seconds)}`
+      : "Cola finalizada";
+    document.getElementById("stats-failed").textContent = s.failed;
+    document.getElementById("stats-skipped").textContent = s.skipped + s.cancelled;
+    document.getElementById("stats-duration").textContent = formatDuration(s.duration_seconds);
+    document.getElementById("stats-rules").textContent = `Lote ${s.effective_batch_size} · cada ${s.effective_interval_seconds}s · máx ${s.effective_daily_limit}/día`;
+
+    const failedSec = document.getElementById("stats-failed-section");
+    const failedBody = document.getElementById("stats-failed-tbody");
+    if (data.failed_items && data.failed_items.length) {
+      failedSec.classList.remove("hidden");
+      failedBody.innerHTML = data.failed_items
+        .map((f) => `<tr><td>${f.email}</td><td>${f.attempts}</td><td class="muted small-text">${f.last_error || "-"}</td></tr>`)
+        .join("");
+    } else {
+      failedSec.classList.add("hidden");
+    }
+
+    const logsBody = document.getElementById("stats-logs-tbody");
+    if (data.recent_logs && data.recent_logs.length) {
+      logsBody.innerHTML = data.recent_logs
+        .map(
+          (l) => `
+          <tr>
+            <td>${(l.sent_at || "").slice(0, 19).replace("T", " ")}</td>
+            <td>${l.email}</td>
+            <td><span class="status-pill ${l.status}">${l.status}</span></td>
+            <td class="muted small-text">${l.error_message || "-"}</td>
+          </tr>`
+        )
+        .join("");
+    } else {
+      logsBody.innerHTML = '<tr><td colspan="4" class="muted">Aún no hay envíos registrados en esta campaña.</td></tr>';
+    }
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (err) {
+    showToast(err.message);
+  }
+};
+
+const refreshStatsBtn = document.getElementById("refresh-stats-btn");
+if (refreshStatsBtn) {
+  refreshStatsBtn.addEventListener("click", () => {
+    if (window._activeStatsCampaignId) window.showCampaignStats(window._activeStatsCampaignId);
+  });
+}
+const closeStatsBtn = document.getElementById("close-stats-btn");
+if (closeStatsBtn) {
+  closeStatsBtn.addEventListener("click", () => {
+    document.getElementById("campaign-stats-card").classList.add("hidden");
+  });
+}
 
 // Subscribers
 async function loadSubscribers() {

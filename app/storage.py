@@ -96,6 +96,9 @@ class BaseStore:
     def get_campaign(self, campaign_id: int) -> dict[str, Any] | None:
         raise NotImplementedError
 
+    def get_campaign_stats(self, campaign_id: int) -> dict[str, Any] | None:
+        raise NotImplementedError
+
     def get_active_campaign(self) -> dict[str, Any] | None:
         raise NotImplementedError
 
@@ -470,6 +473,43 @@ class SQLiteStore(BaseStore):
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM campaigns WHERE id = ?", (campaign_id,)).fetchone()
             return dict(row) if row else None
+
+    def get_campaign_stats(self, campaign_id: int) -> dict[str, Any] | None:
+        campaign = self.get_campaign(campaign_id)
+        if not campaign:
+            return None
+        with self._connect() as conn:
+            counts_rows = conn.execute(
+                "SELECT status, COUNT(*) AS cnt FROM campaign_queue WHERE campaign_id = ? GROUP BY status",
+                (campaign_id,),
+            ).fetchall()
+            queue_counts = {r["status"]: int(r["cnt"]) for r in counts_rows}
+            failed_rows = conn.execute(
+                """
+                SELECT email, name, attempts, last_error, created_at
+                FROM campaign_queue
+                WHERE campaign_id = ? AND status = 'failed'
+                ORDER BY id DESC
+                LIMIT 50
+                """,
+                (campaign_id,),
+            ).fetchall()
+            log_rows = conn.execute(
+                """
+                SELECT email, status, error_message, sent_at
+                FROM send_logs
+                WHERE campaign_id = ?
+                ORDER BY sent_at DESC, id DESC
+                LIMIT 50
+                """,
+                (campaign_id,),
+            ).fetchall()
+        return {
+            "campaign": campaign,
+            "queue_counts": queue_counts,
+            "failed_items": [dict(r) for r in failed_rows],
+            "recent_logs": [dict(r) for r in log_rows],
+        }
 
     def get_active_campaign(self) -> dict[str, Any] | None:
         with self._connect() as conn:
@@ -957,6 +997,51 @@ class SupabaseStore(BaseStore):
             params={"id": f"eq.{campaign_id}", "select": "*"},
         ).json()
         return rows[0] if rows else None
+
+    def get_campaign_stats(self, campaign_id: int) -> dict[str, Any] | None:
+        campaign = self.get_campaign(campaign_id)
+        if not campaign:
+            return None
+        queue_counts: dict[str, int] = {}
+        for st in ("pending", "sent", "failed", "skipped", "cancelled"):
+            resp = self._request(
+                "GET",
+                "campaign_queue",
+                params={"campaign_id": f"eq.{campaign_id}", "status": f"eq.{st}", "select": "id"},
+                extra_headers={"Prefer": "count=exact", "Range": "0-0"},
+            )
+            cr = resp.headers.get("Content-Range", "")
+            cnt = int(cr.split("/")[-1]) if "/" in cr and cr.split("/")[-1].isdigit() else len(resp.json())
+            if cnt > 0:
+                queue_counts[st] = cnt
+
+        failed_items = self._request(
+            "GET",
+            "campaign_queue",
+            params={
+                "campaign_id": f"eq.{campaign_id}",
+                "status": "eq.failed",
+                "select": "email,name,attempts,last_error,created_at",
+                "order": "id.desc",
+                "limit": "50",
+            },
+        ).json()
+        recent_logs = self._request(
+            "GET",
+            "send_logs",
+            params={
+                "campaign_id": f"eq.{campaign_id}",
+                "select": "email,status,error_message,sent_at",
+                "order": "sent_at.desc,id.desc",
+                "limit": "50",
+            },
+        ).json()
+        return {
+            "campaign": campaign,
+            "queue_counts": queue_counts,
+            "failed_items": failed_items,
+            "recent_logs": recent_logs,
+        }
 
     def get_active_campaign(self) -> dict[str, Any] | None:
         rows = self._request(
