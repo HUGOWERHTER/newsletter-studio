@@ -4,7 +4,7 @@ import html
 import re
 import smtplib
 from email.message import EmailMessage
-from email.utils import formataddr
+from email.utils import formataddr, formatdate, make_msgid
 from typing import Any
 
 import httpx
@@ -123,10 +123,13 @@ def send_email(
     if not smtp_host:
         raise ValueError("Falta configurar el servidor SMTP (smtp_host).")
 
+    domain = from_email.split("@")[-1] if "@" in from_email else "localhost"
     msg = EmailMessage()
     msg["Subject"] = subject
     msg["From"] = formataddr((from_name, from_email))
     msg["To"] = formataddr((to_name, to_email)) if to_name else to_email
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=domain)
     if reply_to:
         msg["Reply-To"] = reply_to
     if unsubscribe_url:
