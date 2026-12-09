@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import csv
 import io
 import secrets
@@ -8,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -364,6 +365,14 @@ def create_app(
         batches_left = (pending + batch_size - 1) // batch_size if pending > 0 and batch_size > 0 else 0
         estimated_remaining_seconds = max(0, (batches_left - 1) * interval_sec) if batches_left > 0 else 0
 
+        tr = raw.get("tracking") or {}
+        unique_opens = int(tr.get("unique_opens") or 0)
+        total_opens = int(tr.get("total_opens") or 0)
+        unique_clicks = int(tr.get("unique_clicks") or 0)
+        total_clicks = int(tr.get("total_clicks") or 0)
+        open_rate_pct = round((unique_opens / sent) * 100, 1) if sent > 0 else 0.0
+        click_rate_pct = round((unique_clicks / sent) * 100, 1) if sent > 0 else 0.0
+
         return {
             "campaign": camp,
             "summary": {
@@ -375,6 +384,12 @@ def create_app(
                 "cancelled": cancelled,
                 "progress_pct": progress_pct,
                 "success_rate_pct": success_rate_pct,
+                "unique_opens": unique_opens,
+                "total_opens": total_opens,
+                "open_rate_pct": open_rate_pct,
+                "unique_clicks": unique_clicks,
+                "total_clicks": total_clicks,
+                "click_rate_pct": click_rate_pct,
                 "duration_seconds": duration_seconds,
                 "estimated_remaining_seconds": estimated_remaining_seconds,
                 "effective_batch_size": batch_size,
@@ -460,6 +475,26 @@ def create_app(
         settings = db.get_settings()
         base_url = _resolve_base_url(request, cfg, settings)
         return process_queue(db, send_fn=mailer_fn, base_url_override=base_url)
+
+    _PIXEL_PNG = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+    )
+
+    @app.get("/t/o/{queue_id}.png")
+    def track_open(queue_id: int) -> Response:
+        db.record_tracking_event(queue_id, "open")
+        return Response(
+            content=_PIXEL_PNG,
+            media_type="image/png",
+            headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+        )
+
+    @app.get("/t/c/{queue_id}")
+    def track_click(queue_id: int, u: str = Query(default="")) -> RedirectResponse:
+        if not u.startswith(("http://", "https://")):
+            raise HTTPException(status_code=400, detail="URL inválida")
+        db.record_tracking_event(queue_id, "click")
+        return RedirectResponse(url=u, status_code=302)
 
     @app.get("/unsubscribe/{token}", response_class=HTMLResponse)
     def unsubscribe_get(token: str, request: Request) -> HTMLResponse:

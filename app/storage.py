@@ -138,6 +138,9 @@ class BaseStore:
     ) -> None:
         raise NotImplementedError
 
+    def record_tracking_event(self, queue_id: int, event_type: str) -> None:
+        raise NotImplementedError
+
     def increment_campaign_counts(
         self,
         campaign_id: int,
@@ -263,6 +266,10 @@ class SQLiteStore(BaseStore):
                     attempts INTEGER NOT NULL DEFAULT 0,
                     last_error TEXT NOT NULL DEFAULT '',
                     sent_at TEXT,
+                    open_count INTEGER NOT NULL DEFAULT 0,
+                    first_opened_at TEXT,
+                    click_count INTEGER NOT NULL DEFAULT 0,
+                    first_clicked_at TEXT,
                     created_at TEXT NOT NULL,
                     UNIQUE(campaign_id, subscriber_id)
                 );
@@ -504,9 +511,27 @@ class SQLiteStore(BaseStore):
                 """,
                 (campaign_id,),
             ).fetchall()
+            track_row = conn.execute(
+                """
+                SELECT
+                    SUM(CASE WHEN open_count > 0 THEN 1 ELSE 0 END) AS unique_opens,
+                    COALESCE(SUM(open_count), 0) AS total_opens,
+                    SUM(CASE WHEN click_count > 0 THEN 1 ELSE 0 END) AS unique_clicks,
+                    COALESCE(SUM(click_count), 0) AS total_clicks
+                FROM campaign_queue
+                WHERE campaign_id = ?
+                """,
+                (campaign_id,),
+            ).fetchone()
         return {
             "campaign": campaign,
             "queue_counts": queue_counts,
+            "tracking": {
+                "unique_opens": int(track_row["unique_opens"] or 0) if track_row else 0,
+                "total_opens": int(track_row["total_opens"] or 0) if track_row else 0,
+                "unique_clicks": int(track_row["unique_clicks"] or 0) if track_row else 0,
+                "total_clicks": int(track_row["total_clicks"] or 0) if track_row else 0,
+            },
             "failed_items": [dict(r) for r in failed_rows],
             "recent_logs": [dict(r) for r in log_rows],
         }
@@ -678,6 +703,30 @@ class SQLiteStore(BaseStore):
                 """,
                 (status, error, sent_at, queue_id),
             )
+
+    def record_tracking_event(self, queue_id: int, event_type: str) -> None:
+        now = utc_now_iso()
+        with self._connect() as conn:
+            if event_type == "open":
+                conn.execute(
+                    """
+                    UPDATE campaign_queue
+                    SET open_count = open_count + 1,
+                        first_opened_at = COALESCE(first_opened_at, ?)
+                    WHERE id = ?
+                    """,
+                    (now, queue_id),
+                )
+            elif event_type == "click":
+                conn.execute(
+                    """
+                    UPDATE campaign_queue
+                    SET click_count = click_count + 1,
+                        first_clicked_at = COALESCE(first_clicked_at, ?)
+                    WHERE id = ?
+                    """,
+                    (now, queue_id),
+                )
 
     def increment_campaign_counts(
         self,
@@ -1036,9 +1085,32 @@ class SupabaseStore(BaseStore):
                 "limit": "50",
             },
         ).json()
+        tracking = {"unique_opens": 0, "total_opens": 0, "unique_clicks": 0, "total_clicks": 0}
+        try:
+            track_rows = self._request(
+                "GET",
+                "campaign_queue",
+                params={
+                    "campaign_id": f"eq.{campaign_id}",
+                    "or": "(open_count.gt.0,click_count.gt.0)",
+                    "select": "open_count,click_count",
+                },
+            ).json()
+            for r in track_rows:
+                oc = int(r.get("open_count") or 0)
+                cc = int(r.get("click_count") or 0)
+                if oc > 0:
+                    tracking["unique_opens"] += 1
+                    tracking["total_opens"] += oc
+                if cc > 0:
+                    tracking["unique_clicks"] += 1
+                    tracking["total_clicks"] += cc
+        except Exception:
+            pass
         return {
             "campaign": campaign,
             "queue_counts": queue_counts,
+            "tracking": tracking,
             "failed_items": failed_items,
             "recent_logs": recent_logs,
         }
@@ -1236,6 +1308,41 @@ class SupabaseStore(BaseStore):
             params={"id": f"eq.{queue_id}"},
             json_data=payload,
         )
+
+    def record_tracking_event(self, queue_id: int, event_type: str) -> None:
+        now = utc_now_iso()
+        try:
+            rows = self._request(
+                "GET",
+                "campaign_queue",
+                params={
+                    "id": f"eq.{queue_id}",
+                    "select": "open_count,first_opened_at,click_count,first_clicked_at",
+                },
+            ).json()
+            if not rows:
+                return
+            row = rows[0]
+            if event_type == "open":
+                payload = {
+                    "open_count": int(row.get("open_count") or 0) + 1,
+                    "first_opened_at": row.get("first_opened_at") or now,
+                }
+            elif event_type == "click":
+                payload = {
+                    "click_count": int(row.get("click_count") or 0) + 1,
+                    "first_clicked_at": row.get("first_clicked_at") or now,
+                }
+            else:
+                return
+            self._request(
+                "PATCH",
+                "campaign_queue",
+                params={"id": f"eq.{queue_id}"},
+                json_data=payload,
+            )
+        except Exception:
+            pass
 
     def increment_campaign_counts(
         self,

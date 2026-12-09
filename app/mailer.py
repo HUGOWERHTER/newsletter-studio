@@ -6,6 +6,7 @@ import smtplib
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 from typing import Any
+from urllib.parse import quote_plus
 
 import httpx
 
@@ -58,6 +59,37 @@ def render_newsletter_html(
         else:
             rendered += footer
     return rendered
+
+
+def inject_tracking(body_html: str, base_url: str, queue_id: int) -> str:
+    clean_base = (base_url or "").strip().rstrip("/")
+    if not clean_base or not queue_id:
+        return body_html
+
+    def _rewrite_link(match: re.Match[str]) -> str:
+        prefix, url, suffix = match.group(1), match.group(2), match.group(3)
+        if not url.startswith(("http://", "https://")):
+            return match.group(0)
+        if "/unsubscribe/" in url or "/t/c/" in url or "/t/o/" in url:
+            return match.group(0)
+        tracked = f"{clean_base}/t/c/{queue_id}?u={quote_plus(url)}"
+        return f"{prefix}{tracked}{suffix}"
+
+    tracked_html = re.sub(
+        r'(<a\b[^>]*\bhref=["\'])([^"\']+)(["\'][^>]*>)',
+        _rewrite_link,
+        body_html,
+        flags=re.IGNORECASE,
+    )
+    pixel = (
+        f'<img src="{clean_base}/t/o/{queue_id}.png" width="1" height="1" alt="" '
+        'style="display:block;width:1px;height:1px;border:0;opacity:0;" />'
+    )
+    if re.search(r"</body>", tracked_html, flags=re.IGNORECASE):
+        tracked_html = re.sub(r"</body>", pixel + "</body>", tracked_html, count=1, flags=re.IGNORECASE)
+    else:
+        tracked_html += pixel
+    return tracked_html
 
 
 def _html_to_plain(raw_html: str) -> str:

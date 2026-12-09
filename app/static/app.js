@@ -336,6 +336,10 @@ window.showCampaignStats = async function (id) {
     document.getElementById("stats-total-recipients").textContent = `${s.total_recipients} destinatarios totales`;
     document.getElementById("stats-sent").textContent = s.sent;
     document.getElementById("stats-success-rate").textContent = `${s.success_rate_pct}% de éxito`;
+    document.getElementById("stats-opens").textContent = `${s.unique_opens || 0} (${s.open_rate_pct || 0}%)`;
+    document.getElementById("stats-total-opens").textContent = `${s.total_opens || 0} aperturas totales`;
+    document.getElementById("stats-clicks").textContent = `${s.unique_clicks || 0} (${s.click_rate_pct || 0}%)`;
+    document.getElementById("stats-total-clicks").textContent = `${s.total_clicks || 0} clics totales`;
     document.getElementById("stats-pending").textContent = s.pending;
     document.getElementById("stats-eta").textContent = s.pending > 0
       ? `Estimado restante: ~${formatDuration(s.estimated_remaining_seconds)}`

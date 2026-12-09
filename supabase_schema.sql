@@ -66,6 +66,10 @@ CREATE TABLE IF NOT EXISTS campaign_queue (
     attempts INTEGER NOT NULL DEFAULT 0,
     last_error TEXT NOT NULL DEFAULT '',
     sent_at TIMESTAMPTZ,
+    open_count INTEGER NOT NULL DEFAULT 0,
+    first_opened_at TIMESTAMPTZ,
+    click_count INTEGER NOT NULL DEFAULT 0,
+    first_clicked_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE(campaign_id, subscriber_id)
 );

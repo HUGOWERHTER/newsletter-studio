@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
-from app.mailer import render_newsletter_html, send_email
+from app.mailer import inject_tracking, render_newsletter_html, send_email
 from app.storage import BaseStore
 
 SendFn = Callable[[dict[str, Any], str, str, str, str, str], None]
@@ -141,6 +141,7 @@ def process_queue(
             email=item["email"],
             unsubscribe_url=unsub_url,
         )
+        html_body = inject_tracking(html_body, effective_base_url, int(item["id"]))
         ts = now_utc.isoformat()
         try:
             sender(
