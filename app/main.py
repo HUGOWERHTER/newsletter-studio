@@ -83,7 +83,10 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-        return JSONResponse(status_code=500, content={"detail": str(exc)})
+        import traceback
+        tb = traceback.extract_tb(exc.__traceback__)
+        where = f"{tb[-1].filename.split('/')[-1]}:{tb[-1].lineno}" if tb else "unknown"
+        return JSONResponse(status_code=500, content={"detail": f"{type(exc).__name__}: {exc} [{where}]"})
 
     app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
     try:
