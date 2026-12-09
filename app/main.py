@@ -81,6 +81,10 @@ def create_app(
     app.state.config = cfg
     app.state.store = db
 
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse(status_code=500, content={"detail": str(exc)})
+
     app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
     try:
         cfg.uploads_dir.mkdir(parents=True, exist_ok=True)

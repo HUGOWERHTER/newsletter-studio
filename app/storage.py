@@ -743,10 +743,11 @@ class SupabaseStore(BaseStore):
     def _headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         headers = {
             "apikey": self.service_key,
-            "Authorization": f"Bearer {self.service_key}",
             "Content-Type": "application/json",
             "Prefer": "return=representation",
         }
+        if not self.service_key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {self.service_key}"
         if extra:
             headers.update(extra)
         return headers
@@ -767,7 +768,8 @@ class SupabaseStore(BaseStore):
                 json=json_data,
                 headers=self._headers(extra_headers),
             )
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise RuntimeError(f"Supabase ({resp.status_code}): {resp.text[:300]}")
             return resp
 
     def get_settings(self) -> dict[str, Any]:
@@ -1238,13 +1240,15 @@ class SupabaseStore(BaseStore):
         upload_url = f"{self.storage_url}/object/{self.bucket}/{safe_name}"
         headers = {
             "apikey": self.service_key,
-            "Authorization": f"Bearer {self.service_key}",
             "Content-Type": content_type or "application/octet-stream",
             "x-upsert": "true",
         }
+        if not self.service_key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {self.service_key}"
         with httpx.Client(timeout=30.0) as client:
             resp = client.post(upload_url, content=content, headers=headers)
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise RuntimeError(f"Supabase Storage ({resp.status_code}): {resp.text[:300]}")
         return f"{self.url}/storage/v1/object/public/{self.bucket}/{safe_name}"
 
 
