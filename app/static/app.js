@@ -349,6 +349,52 @@ window.showCampaignStats = async function (id) {
     document.getElementById("stats-duration").textContent = formatDuration(s.duration_seconds);
     document.getElementById("stats-rules").textContent = `Lote ${s.effective_batch_size} · cada ${s.effective_interval_seconds}s · máx ${s.effective_daily_limit}/día`;
 
+    const insightsList = document.getElementById("stats-insights-list");
+    if (insightsList) {
+      const ins = data.insights || [];
+      insightsList.innerHTML = ins.length
+        ? ins.map((txt) => `<li>${txt}</li>`).join("")
+        : "<li>Sin datos suficientes todavía.</li>";
+    }
+
+    const domainBody = document.getElementById("stats-domain-tbody");
+    if (domainBody) {
+      const doms = data.domain_breakdown || [];
+      domainBody.innerHTML = doms.length
+        ? doms
+            .map(
+              (d) => `
+              <tr>
+                <td><strong>${d.provider}</strong></td>
+                <td>${d.sent}</td>
+                <td>${d.opens} (${d.open_rate_pct}%)</td>
+                <td>${d.clicks}</td>
+                <td>${d.failed}</td>
+              </tr>`
+            )
+            .join("")
+        : '<tr><td colspan="5" class="muted">Sin datos por dominio.</td></tr>';
+    }
+
+    const engagedBody = document.getElementById("stats-engaged-tbody");
+    if (engagedBody) {
+      const eng = data.engaged_items || [];
+      engagedBody.innerHTML = eng.length
+        ? eng
+            .map(
+              (e) => `
+              <tr>
+                <td>${e.email}</td>
+                <td>${e.open_count || 0}</td>
+                <td><strong>${e.click_count || 0}</strong></td>
+                <td class="muted small-text">${(e.first_opened_at || "-").slice(0, 19).replace("T", " ")}</td>
+                <td class="muted small-text">${(e.first_clicked_at || "-").slice(0, 19).replace("T", " ")}</td>
+              </tr>`
+            )
+            .join("")
+        : '<tr><td colspan="5" class="muted">Todavía no se registraron aperturas ni clics en esta campaña.</td></tr>';
+    }
+
     const failedSec = document.getElementById("stats-failed-section");
     const failedBody = document.getElementById("stats-failed-tbody");
     if (data.failed_items && data.failed_items.length) {

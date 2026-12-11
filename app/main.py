@@ -373,6 +373,83 @@ def create_app(
         open_rate_pct = round((unique_opens / sent) * 100, 1) if sent > 0 else 0.0
         click_rate_pct = round((unique_clicks / sent) * 100, 1) if sent > 0 else 0.0
 
+        # Domain breakdown
+        buckets: dict[str, dict[str, int]] = {}
+        for row in raw.get("queue_rows") or []:
+            em = str(row.get("email") or "").lower()
+            dom = em.split("@")[-1] if "@" in em else "otros"
+            if dom in ("gmail.com", "googlemail.com"):
+                grp = "Gmail"
+            elif dom in ("hotmail.com", "hotmail.es", "outlook.com", "live.com", "msn.com", "live.com.ar"):
+                grp = "Hotmail / Outlook"
+            elif dom.startswith("yahoo."):
+                grp = "Yahoo"
+            else:
+                grp = "Otros dominios"
+            b = buckets.setdefault(grp, {"sent": 0, "opens": 0, "clicks": 0, "failed": 0})
+            st = row.get("status")
+            if st == "sent":
+                b["sent"] += 1
+            elif st == "failed":
+                b["failed"] += 1
+            if int(row.get("open_count") or 0) > 0:
+                b["opens"] += 1
+            if int(row.get("click_count") or 0) > 0:
+                b["clicks"] += 1
+
+        domain_breakdown = [
+            {
+                "provider": k,
+                "sent": v["sent"],
+                "opens": v["opens"],
+                "clicks": v["clicks"],
+                "failed": v["failed"],
+                "open_rate_pct": round((v["opens"] / v["sent"]) * 100, 1) if v["sent"] > 0 else 0.0,
+            }
+            for k, v in sorted(buckets.items(), key=lambda item: item[1]["sent"], reverse=True)
+        ]
+
+        # Automatic data-driven diagnosis
+        insights: list[str] = []
+        if sent == 0:
+            insights.append("Todavía no se registraron envíos completados en esta campaña.")
+        else:
+            if failed > 0 and (failed / max(1, sent + failed)) >= 0.1:
+                insights.append(
+                    f"Alta tasa de fallos ({failed} de {sent + failed}). Revisa la tabla de errores abajo para detectar rebotes o límites del servidor."
+                )
+            else:
+                insights.append(f"Entrega técnica saludable: {sent} enviados con {success_rate_pct}% de éxito.")
+
+            if open_rate_pct < 8.0:
+                insights.append(
+                    f"Tasa de apertura baja ({open_rate_pct}%). Posibles causas: parte de los correos cayó en Spam/Promociones, el asunto no generó urgencia, o muchos destinatarios bloquean imágenes (como Apple Mail)."
+                )
+            elif open_rate_pct < 20.0:
+                insights.append(
+                    f"Tasa de apertura moderada ({open_rate_pct}%). El correo está llegando, aunque se puede mejorar el asunto y preheader para subir al 20–30%."
+                )
+            else:
+                insights.append(
+                    f"Excelente tasa de apertura ({open_rate_pct}%): la mayoría vio tu asunto y abrió el newsletter."
+                )
+
+            if unique_clicks == 0 and unique_opens > 0:
+                insights.append(
+                    "Hubo aperturas pero 0 clics en botones: el diseño se abrió, pero los botones/oferta no motivaron el clic (prueba un beneficio más directo, precio visible o un único CTA principal)."
+                )
+            elif click_rate_pct >= 1.5:
+                insights.append(
+                    f"Buen interés en los enlaces ({unique_clicks} clics únicos, {click_rate_pct}% CTR). Si no te contactaron por WhatsApp, revisa si el precio o la página de destino frenan la consulta."
+                )
+            elif unique_clicks > 0:
+                insights.append(
+                    f"Se registraron {unique_clicks} clics únicos ({click_rate_pct}% CTR). Es un volumen chico sobre {sent} envíos; probar un descuento o llamado directo a WhatsApp suele multiplicar las consultas."
+                )
+
+            if skipped > 0:
+                insights.append(f"{skipped} suscriptor(es) se dieron de baja antes o durante la campaña.")
+
         return {
             "campaign": camp,
             "summary": {
@@ -396,6 +473,9 @@ def create_app(
                 "effective_interval_seconds": interval_sec,
                 "effective_daily_limit": daily_limit,
             },
+            "insights": insights,
+            "domain_breakdown": domain_breakdown,
+            "engaged_items": raw.get("engaged_items") or [],
             "failed_items": raw["failed_items"],
             "recent_logs": raw["recent_logs"],
         }

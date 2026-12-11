@@ -523,6 +523,23 @@ class SQLiteStore(BaseStore):
                 """,
                 (campaign_id,),
             ).fetchone()
+            all_queue = conn.execute(
+                """
+                SELECT email, status, open_count, first_opened_at, click_count, first_clicked_at, last_error
+                FROM campaign_queue
+                WHERE campaign_id = ?
+                """,
+                (campaign_id,),
+            ).fetchall()
+        engaged = [
+            dict(r)
+            for r in sorted(
+                all_queue,
+                key=lambda x: (int(x["click_count"] or 0), int(x["open_count"] or 0)),
+                reverse=True,
+            )
+            if int(r["open_count"] or 0) > 0 or int(r["click_count"] or 0) > 0
+        ][:50]
         return {
             "campaign": campaign,
             "queue_counts": queue_counts,
@@ -532,6 +549,8 @@ class SQLiteStore(BaseStore):
                 "unique_clicks": int(track_row["unique_clicks"] or 0) if track_row else 0,
                 "total_clicks": int(track_row["total_clicks"] or 0) if track_row else 0,
             },
+            "queue_rows": [dict(r) for r in all_queue],
+            "engaged_items": engaged,
             "failed_items": [dict(r) for r in failed_rows],
             "recent_logs": [dict(r) for r in log_rows],
         }
@@ -1086,17 +1105,19 @@ class SupabaseStore(BaseStore):
             },
         ).json()
         tracking = {"unique_opens": 0, "total_opens": 0, "unique_clicks": 0, "total_clicks": 0}
+        queue_rows: list[dict[str, Any]] = []
+        engaged_items: list[dict[str, Any]] = []
         try:
-            track_rows = self._request(
+            queue_rows = self._request(
                 "GET",
                 "campaign_queue",
                 params={
                     "campaign_id": f"eq.{campaign_id}",
-                    "or": "(open_count.gt.0,click_count.gt.0)",
-                    "select": "open_count,click_count",
+                    "select": "email,status,open_count,first_opened_at,click_count,first_clicked_at,last_error",
+                    "limit": "1000",
                 },
             ).json()
-            for r in track_rows:
+            for r in queue_rows:
                 oc = int(r.get("open_count") or 0)
                 cc = int(r.get("click_count") or 0)
                 if oc > 0:
@@ -1105,12 +1126,19 @@ class SupabaseStore(BaseStore):
                 if cc > 0:
                     tracking["unique_clicks"] += 1
                     tracking["total_clicks"] += cc
+            engaged_items = sorted(
+                [r for r in queue_rows if (r.get("open_count") or 0) > 0 or (r.get("click_count") or 0) > 0],
+                key=lambda x: (int(x.get("click_count") or 0), int(x.get("open_count") or 0)),
+                reverse=True,
+            )[:50]
         except Exception:
             pass
         return {
             "campaign": campaign,
             "queue_counts": queue_counts,
             "tracking": tracking,
+            "queue_rows": queue_rows,
+            "engaged_items": engaged_items,
             "failed_items": failed_items,
             "recent_logs": recent_logs,
         }
