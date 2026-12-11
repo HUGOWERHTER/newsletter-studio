@@ -520,17 +520,58 @@ const importCsvBtn = document.getElementById("import-csv-btn");
 if (importCsvBtn) {
   importCsvBtn.addEventListener("click", async () => {
     const fileInput = document.getElementById("csv-file-input");
+    const statusEl = document.getElementById("csv-import-status");
     if (!fileInput.files.length) return showToast("Selecciona un archivo CSV");
-    const fd = new FormData();
-    fd.append("file", fileInput.files[0]);
+
+    const file = fileInput.files[0];
     const defaultTag = (document.getElementById("csv-default-tag")?.value || "").trim();
-    if (defaultTag) fd.append("default_tag", defaultTag);
+    const rawText = await file.text();
+    const lines = rawText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (lines.length < 2) return showToast("El CSV está vacío o no tiene filas");
+
+    const header = lines[0];
+    const dataLines = lines.slice(1);
+    const chunkSize = 35;
+    const totalChunks = Math.ceil(dataLines.length / chunkSize);
+
+    importCsvBtn.disabled = true;
+    importCsvBtn.textContent = "Importando...";
+    if (statusEl) {
+      statusEl.classList.remove("hidden");
+      statusEl.textContent = `Iniciando importación de ${dataLines.length} filas...`;
+    }
+
+    let totalCreated = 0;
+    let totalUpdated = 0;
+    let totalSkipped = 0;
+
     try {
-      const res = await api("/api/subscribers/import-csv", { method: "POST", body: fd });
-      showToast(`CSV importado: ${res.created} nuevos, ${res.updated} actualizados, ${res.skipped} omitidos`);
+      for (let i = 0; i < totalChunks; i++) {
+        const slice = dataLines.slice(i * chunkSize, (i + 1) * chunkSize);
+        const chunkText = [header, ...slice].join("\n");
+        const fd = new FormData();
+        fd.append("file", new Blob([chunkText], { type: "text/csv" }), file.name);
+        if (defaultTag) fd.append("default_tag", defaultTag);
+
+        if (statusEl) {
+          const doneRows = Math.min((i + 1) * chunkSize, dataLines.length);
+          statusEl.textContent = `Importando lote ${i + 1} de ${totalChunks} (${doneRows} / ${dataLines.length} filas)...`;
+        }
+        const res = await api("/api/subscribers/import-csv", { method: "POST", body: fd });
+        totalCreated += res.created || 0;
+        totalUpdated += res.updated || 0;
+        totalSkipped += res.skipped || 0;
+      }
+      const summary = `Importación completa: ${totalCreated} nuevos, ${totalUpdated} actualizados, ${totalSkipped} omitidos.`;
+      if (statusEl) statusEl.textContent = summary;
+      showToast(summary);
       loadSubscribers();
     } catch (err) {
+      if (statusEl) statusEl.textContent = `Error: ${err.message} (se procesaron ${totalCreated} nuevos, ${totalUpdated} actualizados hasta el error)`;
       showToast(err.message);
+    } finally {
+      importCsvBtn.disabled = false;
+      importCsvBtn.textContent = "Importar CSV";
     }
   });
 }
