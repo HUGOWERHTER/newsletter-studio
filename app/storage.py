@@ -937,13 +937,26 @@ class SupabaseStore(BaseStore):
         search: str | None = None,
         tag: str | None = None,
     ) -> list[dict[str, Any]]:
-        params: list[tuple[str, str]] = [("select", "*"), ("order", "id.desc")]
-        if status and status != "all":
-            params.append(("status", f"eq.{status}"))
-        if search:
-            q = search.strip()
-            params.append(("or", f"(email.ilike.*{q}*,name.ilike.*{q}*,tags.ilike.*{q}*)"))
-        rows = self._request("GET", "subscribers", params=params).json()
+        rows: list[dict[str, Any]] = []
+        offset = 0
+        page_size = 1000
+        while True:
+            params: list[tuple[str, str]] = [
+                ("select", "*"),
+                ("order", "id.desc"),
+                ("limit", str(page_size)),
+                ("offset", str(offset)),
+            ]
+            if status and status != "all":
+                params.append(("status", f"eq.{status}"))
+            if search:
+                q = search.strip()
+                params.append(("or", f"(email.ilike.*{q}*,name.ilike.*{q}*,tags.ilike.*{q}*)"))
+            batch = self._request("GET", "subscribers", params=params).json()
+            rows.extend(batch)
+            if len(batch) < page_size:
+                break
+            offset += page_size
         if tag:
             rows = [r for r in rows if _tag_matches(r.get("tags", ""), tag)]
         return rows
