@@ -171,17 +171,28 @@ def send_email(
     msg.set_content(_html_to_plain(html_body) or subject)
     msg.add_alternative(html_body, subtype="html")
 
-    if smtp_security == "ssl":
-        with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=25) as server:
-            if smtp_user:
-                server.login(smtp_user, smtp_password)
-            server.send_message(msg)
-    else:
-        with smtplib.SMTP(smtp_host, smtp_port, timeout=25) as server:
-            server.ehlo()
-            if smtp_security == "tls":
-                server.starttls()
-                server.ehlo()
-            if smtp_user:
-                server.login(smtp_user, smtp_password)
-            server.send_message(msg)
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            if smtp_security == "ssl":
+                with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=25) as server:
+                    if smtp_user:
+                        server.login(smtp_user, smtp_password)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(smtp_host, smtp_port, timeout=25) as server:
+                    server.ehlo()
+                    if smtp_security == "tls":
+                        server.starttls()
+                        server.ehlo()
+                    if smtp_user:
+                        server.login(smtp_user, smtp_password)
+                    server.send_message(msg)
+            return
+        except (smtplib.SMTPServerDisconnected, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt == 0:
+                continue
+            raise
+    if last_exc:
+        raise last_exc
