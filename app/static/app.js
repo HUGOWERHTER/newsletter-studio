@@ -523,9 +523,30 @@ if (importCsvBtn) {
     if (!fileInput.files.length) return showToast("Selecciona un archivo CSV");
     const fd = new FormData();
     fd.append("file", fileInput.files[0]);
+    const defaultTag = (document.getElementById("csv-default-tag")?.value || "").trim();
+    if (defaultTag) fd.append("default_tag", defaultTag);
     try {
       const res = await api("/api/subscribers/import-csv", { method: "POST", body: fd });
       showToast(`CSV importado: ${res.created} nuevos, ${res.updated} actualizados, ${res.skipped} omitidos`);
+      loadSubscribers();
+    } catch (err) {
+      showToast(err.message);
+    }
+  });
+}
+
+const bulkTagBtn = document.getElementById("bulk-tag-btn");
+if (bulkTagBtn) {
+  bulkTagBtn.addEventListener("click", async () => {
+    const tag = (document.getElementById("bulk-tag-input")?.value || "").trim();
+    if (!tag) return showToast("Escribe la etiqueta (ej: suscriptores mac)");
+    try {
+      const res = await api("/api/subscribers/bulk-tag", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tag, only_empty: true }),
+      });
+      showToast(`Etiqueta "${res.tag}" aplicada a ${res.updated} suscriptores`);
       loadSubscribers();
     } catch (err) {
       showToast(err.message);

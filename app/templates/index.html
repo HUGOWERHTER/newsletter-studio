@@ -325,6 +325,7 @@
           <h2>Importar / Exportar CSV</h2>
           <div class="row-actions">
             <input id="csv-file-input" type="file" accept=".csv,text/csv" />
+            <input id="csv-default-tag" type="text" placeholder="Etiqueta para este CSV (ej: suscriptores windows)" style="max-width:260px;" />
             <button id="import-csv-btn" class="btn primary small">Importar CSV</button>
             <a href="/api/subscribers/export-csv" class="btn ghost small">Exportar CSV</a>
           </div>
@@ -336,6 +337,8 @@
         <div class="card-header">
           <h2>Suscriptores</h2>
           <div class="row-actions">
+            <input id="bulk-tag-input" type="text" placeholder="Ej: suscriptores mac" style="max-width:190px;" />
+            <button id="bulk-tag-btn" type="button" class="btn ghost small">Etiquetar sin categoría</button>
             <input id="sub-search" type="search" placeholder="Buscar email, nombre o tag..." />
             <select id="sub-status-filter">
               <option value="all">Todos</option>

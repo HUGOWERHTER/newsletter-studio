@@ -43,6 +43,11 @@ class SubscriberUpdate(BaseModel):
     status: str | None = None
 
 
+class BulkTagPayload(BaseModel):
+    tag: str
+    only_empty: bool = True
+
+
 class CampaignPayload(BaseModel):
     title: str
     subject: str
@@ -230,10 +235,18 @@ def create_app(
             raise HTTPException(status_code=404, detail="Suscriptor no encontrado")
         return {"ok": True}
 
+    @app.post("/api/subscribers/bulk-tag", dependencies=[Depends(require_auth)])
+    def bulk_tag(payload: BulkTagPayload) -> dict[str, Any]:
+        if not payload.tag.strip():
+            raise HTTPException(status_code=400, detail="Ingresa una etiqueta válida")
+        updated = db.bulk_tag_subscribers(payload.tag.strip(), only_empty=payload.only_empty)
+        return {"ok": True, "updated": updated, "tag": payload.tag.strip()}
+
     @app.post("/api/subscribers/import-csv", dependencies=[Depends(require_auth)])
     async def import_csv(
         request: Request,
         file: UploadFile | None = File(default=None),
+        default_tag: str = Form(default=""),
     ) -> dict[str, Any]:
         raw_text = ""
         if file is not None:
@@ -279,7 +292,7 @@ def create_app(
                 skipped_count += 1
                 continue
             name = norm_row.get("name") or norm_row.get("nombre") or norm_row.get("first_name") or ""
-            tags = norm_row.get("tags") or norm_row.get("etiquetas") or norm_row.get("tag") or ""
+            tags = norm_row.get("tags") or norm_row.get("etiquetas") or norm_row.get("tag") or default_tag.strip()
             status = (norm_row.get("status") or norm_row.get("estado") or "active").lower()
             if status not in {"active", "unsubscribed", "bounced"}:
                 status = "active"

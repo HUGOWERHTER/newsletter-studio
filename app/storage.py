@@ -87,6 +87,9 @@ class BaseStore:
     def delete_subscriber(self, subscriber_id: int) -> bool:
         raise NotImplementedError
 
+    def bulk_tag_subscribers(self, tag: str, only_empty: bool = True) -> int:
+        raise NotImplementedError
+
     def unsubscribe_by_token(self, token: str) -> dict[str, Any] | None:
         raise NotImplementedError
 
@@ -443,6 +446,20 @@ class SQLiteStore(BaseStore):
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM subscribers WHERE id = ?", (subscriber_id,))
             return cur.rowcount > 0
+
+    def bulk_tag_subscribers(self, tag: str, only_empty: bool = True) -> int:
+        clean_tag = tag.strip()
+        if not clean_tag:
+            return 0
+        with self._connect() as conn:
+            if only_empty:
+                cur = conn.execute(
+                    "UPDATE subscribers SET tags = ? WHERE TRIM(COALESCE(tags, '')) = ''",
+                    (clean_tag,),
+                )
+            else:
+                cur = conn.execute("UPDATE subscribers SET tags = ?", (clean_tag,))
+            return cur.rowcount
 
     def unsubscribe_by_token(self, token: str) -> dict[str, Any] | None:
         now = utc_now_iso()
@@ -1032,6 +1049,19 @@ class SupabaseStore(BaseStore):
             params={"id": f"eq.{subscriber_id}"},
         ).json()
         return len(rows) > 0
+
+    def bulk_tag_subscribers(self, tag: str, only_empty: bool = True) -> int:
+        clean_tag = tag.strip()
+        if not clean_tag:
+            return 0
+        params: dict[str, str] = {"tags": "eq."} if only_empty else {"id": "gt.0"}
+        rows = self._request(
+            "PATCH",
+            "subscribers",
+            params=params,
+            json_data={"tags": clean_tag},
+        ).json()
+        return len(rows)
 
     def unsubscribe_by_token(self, token: str) -> dict[str, Any] | None:
         sub = self.get_subscriber_by_token(token)
