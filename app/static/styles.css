@@ -167,7 +167,7 @@ textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-siz
 .btn.active { border-color: var(--primary); color: var(--primary); }
 
 .row-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
-.inline-form { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; align-items: center; }
+.inline-form { display: grid; grid-template-columns: 1.2fr 0.9fr 1fr 0.9fr auto; gap: 8px; align-items: center; }
 @media (max-width: 720px) { .inline-form { grid-template-columns: 1fr; } }
 
 .upload-bar { display: flex; align-items: center; gap: 10px; margin-top: 10px; }

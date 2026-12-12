@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import csv
 import io
+import re
 import secrets
 from datetime import datetime, timezone
 from pathlib import Path
@@ -32,6 +33,7 @@ class LoginPayload(BaseModel):
 class SubscriberCreate(BaseModel):
     email: str
     name: str = ""
+    phone: str = ""
     tags: str = ""
     status: str = "active"
 
@@ -39,8 +41,62 @@ class SubscriberCreate(BaseModel):
 class SubscriberUpdate(BaseModel):
     email: str | None = None
     name: str | None = None
+    phone: str | None = None
     tags: str | None = None
     status: str | None = None
+
+
+_DOMAIN_TYPO_MAP = {
+    "hormail.com": "hotmail.com",
+    "hotnail.com": "hotmail.com",
+    "hotmial.com": "hotmail.com",
+    "hotmai.com": "hotmail.com",
+    "hotmal.com": "hotmail.com",
+    "htomail.com": "hotmail.com",
+    "hotamil.com": "hotmail.com",
+    "jotmail.com": "hotmail.com",
+    "hotmail.con": "hotmail.com",
+    "hotmail.co": "hotmail.com",
+    "hotmail.cim": "hotmail.com",
+    "hotmail.cpm": "hotmail.com",
+    "h6t0a53.c60": "hotmail.com",
+    "gmai.com": "gmail.com",
+    "gmal.com": "gmail.com",
+    "gmil.com": "gmail.com",
+    "gmial.com": "gmail.com",
+    "gamil.com": "gmail.com",
+    "gnail.com": "gmail.com",
+    "gmail.con": "gmail.com",
+    "gmail.co": "gmail.com",
+    "gmail.cim": "gmail.com",
+    "gmail.cpm": "gmail.com",
+    "gmail.com.ar": "gmail.com",
+    "libe.com": "live.com",
+    "outlok.com": "outlook.com",
+    "outllok.com": "outlook.com",
+    "outlook.com.arsaludos": "outlook.com.ar",
+    "yaho.com": "yahoo.com",
+    "yhoo.com": "yahoo.com",
+    "yahho.com": "yahoo.com",
+}
+
+
+def clean_email(raw: str) -> str:
+    """Normalize and fix common typos in email addresses."""
+    email = (raw or "").strip().lower().replace(" ", "")
+    if "@" not in email:
+        return email
+    local, domain = email.split("@", 1)
+    # Strip garbage prefix before ellipsis or double dots (e.g. 'correos...user' -> 'user')
+    if ".." in local and not local.endswith(".."):
+        after_dots = local.rsplit("..", 1)[-1].lstrip(".")
+        if after_dots:
+            local = after_dots
+    # Strip leading 'www.' mistakenly pasted in front of local part
+    if local.startswith("www.") and len(local) > 4:
+        local = local[4:]
+    domain = _DOMAIN_TYPO_MAP.get(domain, domain)
+    return f"{local}@{domain}"
 
 
 class BulkTagPayload(BaseModel):
@@ -211,11 +267,13 @@ def create_app(
 
     @app.post("/api/subscribers", dependencies=[Depends(require_auth)])
     def create_subscriber(payload: SubscriberCreate) -> dict[str, Any]:
-        if "@" not in payload.email:
+        cleaned = clean_email(payload.email)
+        if "@" not in cleaned:
             raise HTTPException(status_code=400, detail="Email inválido")
         sub, created = db.upsert_subscriber(
-            email=payload.email,
+            email=cleaned,
             name=payload.name,
+            phone=payload.phone,
             tags=payload.tags,
             status=payload.status,
         )
@@ -281,7 +339,7 @@ def create_app(
 
         for row in reader:
             norm_row = {str(k).strip().lower(): (v or "").strip() for k, v in row.items() if k is not None}
-            email = (
+            email = clean_email(
                 norm_row.get("email")
                 or norm_row.get("correo")
                 or norm_row.get("e-mail")
@@ -292,11 +350,23 @@ def create_app(
                 skipped_count += 1
                 continue
             name = norm_row.get("name") or norm_row.get("nombre") or norm_row.get("first_name") or ""
+            phone = (
+                norm_row.get("phone")
+                or norm_row.get("whatsapp")
+                or norm_row.get("número de whatsapp")
+                or norm_row.get("numero de whatsapp")
+                or norm_row.get("telefono")
+                or norm_row.get("teléfono")
+                or norm_row.get("numero")
+                or norm_row.get("número")
+                or norm_row.get("celular")
+                or ""
+            )
             tags = norm_row.get("tags") or norm_row.get("etiquetas") or norm_row.get("tag") or default_tag.strip()
             status = (norm_row.get("status") or norm_row.get("estado") or "active").lower()
             if status not in {"active", "unsubscribed", "bounced"}:
                 status = "active"
-            _, created = db.upsert_subscriber(email=email, name=name, tags=tags, status=status)
+            _, created = db.upsert_subscriber(email=email, name=name, phone=phone, tags=tags, status=status)
             if created:
                 created_count += 1
             else:
@@ -314,12 +384,13 @@ def create_app(
         rows = db.list_subscribers(status=status)
         output = io.StringIO()
         writer = csv.writer(output)
-        writer.writerow(["email", "name", "tags", "status", "created_at"])
+        writer.writerow(["email", "name", "phone", "tags", "status", "created_at"])
         for r in rows:
             writer.writerow(
                 [
                     r.get("email", ""),
                     r.get("name", ""),
+                    r.get("phone", ""),
                     r.get("tags", ""),
                     r.get("status", "active"),
                     r.get("created_at", ""),

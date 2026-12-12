@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS subscribers (
     id BIGSERIAL PRIMARY KEY,
     email TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
     tags TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'active',
     unsubscribe_token TEXT NOT NULL UNIQUE,

@@ -78,6 +78,7 @@ class BaseStore:
         name: str = "",
         tags: str = "",
         status: str = "active",
+        phone: str = "",
     ) -> tuple[dict[str, Any], bool]:
         raise NotImplementedError
 
@@ -229,6 +230,7 @@ class SQLiteStore(BaseStore):
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     email TEXT NOT NULL UNIQUE,
                     name TEXT NOT NULL DEFAULT '',
+                    phone TEXT NOT NULL DEFAULT '',
                     tags TEXT NOT NULL DEFAULT '',
                     status TEXT NOT NULL DEFAULT 'active',
                     unsubscribe_token TEXT NOT NULL UNIQUE,
@@ -298,6 +300,10 @@ class SQLiteStore(BaseStore):
                     "INSERT INTO settings (id, updated_at) VALUES (1, ?)",
                     (utc_now_iso(),),
                 )
+            # Safe migration for existing SQLite databases without phone column
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(subscribers)").fetchall()}
+            if "phone" not in cols:
+                conn.execute("ALTER TABLE subscribers ADD COLUMN phone TEXT NOT NULL DEFAULT ''")
 
     def get_settings(self) -> dict[str, Any]:
         with self._connect() as conn:
@@ -389,6 +395,7 @@ class SQLiteStore(BaseStore):
         name: str = "",
         tags: str = "",
         status: str = "active",
+        phone: str = "",
     ) -> tuple[dict[str, Any], bool]:
         norm_email = email.strip().lower()
         now = utc_now_iso()
@@ -400,9 +407,10 @@ class SQLiteStore(BaseStore):
             if existing:
                 new_name = name.strip() if name.strip() else existing["name"]
                 new_tags = tags.strip() if tags.strip() else existing["tags"]
+                new_phone = phone.strip() if phone.strip() else (existing["phone"] if "phone" in existing.keys() else "")
                 conn.execute(
-                    "UPDATE subscribers SET name = ?, tags = ?, status = ? WHERE id = ?",
-                    (new_name, new_tags, status or existing["status"], existing["id"]),
+                    "UPDATE subscribers SET name = ?, phone = ?, tags = ?, status = ? WHERE id = ?",
+                    (new_name, new_phone, new_tags, status or existing["status"], existing["id"]),
                 )
                 updated = conn.execute(
                     "SELECT * FROM subscribers WHERE id = ?",
@@ -413,10 +421,10 @@ class SQLiteStore(BaseStore):
             token = secrets.token_urlsafe(24)
             cur = conn.execute(
                 """
-                INSERT INTO subscribers (email, name, tags, status, unsubscribe_token, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO subscribers (email, name, phone, tags, status, unsubscribe_token, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (norm_email, name.strip(), tags.strip(), status or "active", token, now),
+                (norm_email, name.strip(), phone.strip(), tags.strip(), status or "active", token, now),
             )
             created = conn.execute(
                 "SELECT * FROM subscribers WHERE id = ?",
@@ -425,7 +433,7 @@ class SQLiteStore(BaseStore):
             return dict(created), True
 
     def update_subscriber(self, subscriber_id: int, data: dict[str, Any]) -> dict[str, Any] | None:
-        allowed = {"email", "name", "tags", "status"}
+        allowed = {"email", "name", "phone", "tags", "status"}
         payload: dict[str, Any] = {}
         for k, v in data.items():
             if k in allowed and v is not None:
@@ -1000,6 +1008,7 @@ class SupabaseStore(BaseStore):
         name: str = "",
         tags: str = "",
         status: str = "active",
+        phone: str = "",
     ) -> tuple[dict[str, Any], bool]:
         norm_email = email.strip().lower()
         existing = self._request(
@@ -1014,29 +1023,43 @@ class SupabaseStore(BaseStore):
                 "tags": tags.strip() if tags.strip() else cur.get("tags", ""),
                 "status": status or cur.get("status", "active"),
             }
-            updated = self._request(
-                "PATCH",
-                "subscribers",
-                params={"id": f"eq.{cur['id']}"},
-                json_data=payload,
-            ).json()
+            if phone.strip():
+                payload["phone"] = phone.strip()
+            try:
+                updated = self._request(
+                    "PATCH",
+                    "subscribers",
+                    params={"id": f"eq.{cur['id']}"},
+                    json_data=payload,
+                ).json()
+            except RuntimeError:
+                payload.pop("phone", None)
+                updated = self._request(
+                    "PATCH",
+                    "subscribers",
+                    params={"id": f"eq.{cur['id']}"},
+                    json_data=payload,
+                ).json()
             return updated[0], False
 
-        created = self._request(
-            "POST",
-            "subscribers",
-            json_data={
-                "email": norm_email,
-                "name": name.strip(),
-                "tags": tags.strip(),
-                "status": status or "active",
-                "unsubscribe_token": secrets.token_urlsafe(24),
-            },
-        ).json()
+        new_payload = {
+            "email": norm_email,
+            "name": name.strip(),
+            "tags": tags.strip(),
+            "status": status or "active",
+            "unsubscribe_token": secrets.token_urlsafe(24),
+        }
+        if phone.strip():
+            new_payload["phone"] = phone.strip()
+        try:
+            created = self._request("POST", "subscribers", json_data=new_payload).json()
+        except RuntimeError:
+            new_payload.pop("phone", None)
+            created = self._request("POST", "subscribers", json_data=new_payload).json()
         return created[0], True
 
     def update_subscriber(self, subscriber_id: int, data: dict[str, Any]) -> dict[str, Any] | None:
-        allowed = {"email", "name", "tags", "status"}
+        allowed = {"email", "name", "phone", "tags", "status"}
         payload: dict[str, Any] = {}
         for k, v in data.items():
             if k in allowed and v is not None:

@@ -316,6 +316,7 @@
           <form id="subscriber-form" class="inline-form">
             <input id="sub-email" type="email" required placeholder="correo@ejemplo.com" />
             <input id="sub-name" type="text" placeholder="Nombre" />
+            <input id="sub-phone" type="text" placeholder="WhatsApp (+549...)" />
             <input id="sub-tags" type="text" placeholder="Etiquetas (ej: vip,curso)" />
             <button type="submit" class="btn primary">Guardar</button>
           </form>
@@ -330,7 +331,7 @@
             <a href="/api/subscribers/export-csv" class="btn ghost small">Exportar CSV</a>
           </div>
           <p id="csv-import-status" class="muted small-text hidden"></p>
-          <p class="muted small-text">Columnas soportadas: <code>email</code>, <code>name</code> (o <code>nombre</code>), <code>tags</code>, <code>status</code>.</p>
+          <p class="muted small-text">Columnas soportadas: <code>email</code>, <code>name</code> (o <code>nombre</code>), <code>phone</code> (o <code>whatsapp</code>), <code>tags</code>, <code>status</code>.</p>
         </div>
       </div>
 
@@ -352,8 +353,10 @@
           <table>
             <thead>
               <tr>
+                <th>#</th>
                 <th>Email</th>
                 <th>Nombre</th>
+                <th>WhatsApp</th>
                 <th>Etiquetas</th>
                 <th>Estado</th>
                 <th>Acciones</th>

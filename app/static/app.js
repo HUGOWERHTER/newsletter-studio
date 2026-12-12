@@ -453,15 +453,22 @@ async function loadSubscribers() {
   try {
     const list = await api(`/api/subscribers?${params.toString()}`);
     if (!list.length) {
-      tbody.innerHTML = '<tr><td colspan="5" class="muted">Sin suscriptores.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="7" class="muted">Sin suscriptores.</td></tr>';
       return;
     }
     tbody.innerHTML = list
-      .map(
-        (s) => `
+      .map((s, idx) => {
+        const rawPhone = (s.phone || "").trim();
+        const waDigits = rawPhone.replace(/[^\d]/g, "");
+        const phoneHtml = rawPhone
+          ? `<a href="https://wa.me/${waDigits}" target="_blank" rel="noopener" style="color:var(--primary);text-decoration:none;">${rawPhone}</a>`
+          : "-";
+        return `
         <tr>
+          <td class="muted small-text">${idx + 1}</td>
           <td>${s.email}</td>
           <td>${s.name || "-"}</td>
+          <td style="white-space:nowrap;">${phoneHtml}</td>
           <td>${s.tags || "-"}</td>
           <td><span class="status-pill ${s.status}">${s.status}</span></td>
           <td class="row-actions">
@@ -470,8 +477,8 @@ async function loadSubscribers() {
             </button>
             <button class="btn ghost small" onclick="deleteSub(${s.id})">Eliminar</button>
           </td>
-        </tr>`
-      )
+        </tr>`;
+      })
       .join("");
   } catch (err) {
     showToast(err.message);
@@ -504,6 +511,7 @@ if (subForm) {
         body: JSON.stringify({
           email: document.getElementById("sub-email").value,
           name: document.getElementById("sub-name").value,
+          phone: document.getElementById("sub-phone").value,
           tags: document.getElementById("sub-tags").value,
         }),
       });
